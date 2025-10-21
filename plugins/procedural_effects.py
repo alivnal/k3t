@@ -257,36 +257,53 @@ class VoronoiEffect(ProceduralEffect):
         
         h, w = frame.shape[:2]
         
+        # Limit cell count for performance
+        cell_count = min(self.params['cell_count'], 50)  # Cap at 50 cells
+        
+        # Downsample for performance (process at lower res, then upscale)
+        scale = 0.5 if max(h, w) > 720 else 1.0  # Half res for HD+
+        process_h, process_w = int(h * scale), int(w * scale)
+        
         # Generate cell points
         np.random.seed(42 + (frame_index if self.params['animate'] else 0))
-        cell_count = self.params['cell_count']
-        points = np.random.rand(cell_count, 2) * [w, h]
+        points = np.random.rand(cell_count, 2) * [process_w, process_h]
         
         # Generate colors for cells
         colors = np.random.rand(cell_count, 3) * 255 if self.params['colorize'] else None
         
-        # Create output
-        result = np.zeros((h, w, 3), dtype=np.uint8)
-        distance_field = np.zeros((h, w, 2), dtype=np.float32)  # f1, f2
-        cell_ids = np.zeros((h, w), dtype=np.int32)
+        # Create coordinate grids (vectorized)
+        yy, xx = np.meshgrid(np.arange(process_h), np.arange(process_w), indexing='ij')
         
+        # Vectorized distance calculation
         metric = self.params['distance_metric']
+        all_distances = np.zeros((process_h, process_w, cell_count), dtype=np.float32)
         
-        # Calculate distances for each pixel
-        for y in range(h):
-            for x in range(w):
-                distances = []
-                for i, point in enumerate(points):
-                    dist = self._calculate_distance([x, y], point, metric)
-                    distances.append((dist, i))
-                
-                distances.sort()
-                distance_field[y, x, 0] = distances[0][0]
-                distance_field[y, x, 1] = distances[1][0] if len(distances) > 1 else distances[0][0]
-                cell_ids[y, x] = distances[0][1]
+        for i, point in enumerate(points):
+            dx = xx - point[0]
+            dy = yy - point[1]
+            
+            if metric == 'euclidean':
+                all_distances[:, :, i] = np.sqrt(dx*dx + dy*dy)
+            elif metric == 'manhattan':
+                all_distances[:, :, i] = np.abs(dx) + np.abs(dy)
+            elif metric == 'chebyshev':
+                all_distances[:, :, i] = np.maximum(np.abs(dx), np.abs(dy))
+            else:  # minkowski
+                all_distances[:, :, i] = (np.abs(dx)**3 + np.abs(dy)**3)**(1/3)
+        
+        # Find closest and second closest
+        sorted_indices = np.argsort(all_distances, axis=2)
+        cell_ids = sorted_indices[:, :, 0]
+        
+        distance_field = np.zeros((process_h, process_w, 2), dtype=np.float32)
+        for y in range(process_h):
+            for x in range(process_w):
+                distance_field[y, x, 0] = all_distances[y, x, sorted_indices[y, x, 0]]
+                distance_field[y, x, 1] = all_distances[y, x, sorted_indices[y, x, 1]]
         
         # Generate output based on mode
         mode = self.params['mode']
+        result = np.zeros((process_h, process_w, 3), dtype=np.uint8)
         
         if mode == 'f1':
             # Closest point distance
@@ -322,6 +339,10 @@ class VoronoiEffect(ProceduralEffect):
             threshold = self.params['edge_thickness']
             edges = (diff < threshold).astype(np.uint8) * 255
             result = cv2.cvtColor(edges, cv2.COLOR_GRAY2BGR)
+        
+        # Upscale back to original resolution if downsampled
+        if scale < 1.0:
+            result = cv2.resize(result, (w, h), interpolation=cv2.INTER_LINEAR)
         
         # Blend with input if requested
         if self.params['blend_with_input'] > 0:
