@@ -291,15 +291,17 @@ class VoronoiEffect(ProceduralEffect):
             else:  # minkowski
                 all_distances[:, :, i] = (np.abs(dx)**3 + np.abs(dy)**3)**(1/3)
         
-        # Find closest and second closest
+        # Find closest and second closest (fully vectorized!)
         sorted_indices = np.argsort(all_distances, axis=2)
         cell_ids = sorted_indices[:, :, 0]
         
+        # Vectorized distance field extraction (no loops!)
+        h_idx = np.arange(process_h)[:, None]
+        w_idx = np.arange(process_w)[None, :]
+        
         distance_field = np.zeros((process_h, process_w, 2), dtype=np.float32)
-        for y in range(process_h):
-            for x in range(process_w):
-                distance_field[y, x, 0] = all_distances[y, x, sorted_indices[y, x, 0]]
-                distance_field[y, x, 1] = all_distances[y, x, sorted_indices[y, x, 1]]
+        distance_field[:, :, 0] = all_distances[h_idx, w_idx, sorted_indices[:, :, 0]]
+        distance_field[:, :, 1] = all_distances[h_idx, w_idx, sorted_indices[:, :, 1]]
         
         # Generate output based on mode
         mode = self.params['mode']
