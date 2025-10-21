@@ -25,6 +25,9 @@ class GPUProcessor:
         self.cache_hits = 0
         self.cache_misses = 0
         
+        # Track last uniform values to avoid redundant updates
+        self.last_uniforms: Dict[str, any] = {}
+        
         # Disk cache
         self.disk_cache = None
         if enable_disk_cache:
@@ -187,17 +190,23 @@ class GPUProcessor:
         rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
         self.input_texture.write(rgb_frame.tobytes())
         
-        # Set shader uniforms
+        # Set shader uniforms (only if changed - major optimization!)
         if 'u_time' in self.program:
             self.program['u_time'].value = self.time
             
-        # Set custom parameters
+        # Set custom parameters (skip unchanged values)
         if shader_params:
             for param_name, param_value in shader_params.items():
                 # Try with param_name directly first (no u_ prefix)
                 if param_name in self.program:
-                    self.program[param_name].value = param_value
-                    print(f"[GPUProcessor] Set {param_name} = {param_value}")
+                    # Only update if value changed
+                    last_value = self.last_uniforms.get(param_name)
+                    if last_value != param_value:
+                        self.program[param_name].value = param_value
+                        self.last_uniforms[param_name] = param_value
+                        # Print only on change (not every frame!)
+                        if last_value is not None:
+                            print(f"[GPUProcessor] ✏️ {param_name}: {last_value} → {param_value}")
                 # Also try with u_ prefix for backward compatibility
                 else:
                     uniform_name = f'u_{param_name}'

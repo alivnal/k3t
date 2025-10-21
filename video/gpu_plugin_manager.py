@@ -136,6 +136,10 @@ class GPUPluginManager:
             stats['per_effect'][name] = instance.get_stats()
         
         return stats
+
+    def get_effect_classes(self) -> Dict[str, Type[GPUEffectBase]]:
+        """Expose registered GPU effect classes for factories/UI"""
+        return self.effects.copy()
     
     def print_stats(self):
         """Print performance statistics"""

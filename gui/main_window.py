@@ -11,6 +11,7 @@ from gui.dark_theme import DARK_THEME
 from nodes.video_source import VideoSourceNode
 from nodes.output_node import OutputNode
 from nodes.effect_nodes import EffectNodeFactory
+from video.gpu_plugin_manager import get_gpu_plugin_manager
 
 
 class MainWindow(QMainWindow):
@@ -27,9 +28,21 @@ class MainWindow(QMainWindow):
         self.setWindowTitle("Video Processor - Real-time Node Editor")
         self.setGeometry(100, 100, 1600, 1000)
         
-        # Create effect node classes
+        # Create effect node classes from CPU plugin manager
         if plugin_manager:
             self.effect_node_classes = EffectNodeFactory.create_all_effect_nodes(plugin_manager)
+
+        # Also register GPU effect node classes (merged into palette)
+        try:
+            gpu_pm = get_gpu_plugin_manager()
+            gpu_nodes = EffectNodeFactory.create_all_effect_nodes(gpu_pm)
+            # Prefix GPU effects to avoid name clash and improve discoverability
+            for name, ctor in gpu_nodes.items():
+                merged_name = name if name.startswith('gpu_') else f"gpu_{name}"
+                self.effect_node_classes[merged_name] = ctor
+        except Exception as e:
+            # Non-fatal: UI can still work without GPU registration
+            print(f"[MainWindow] GPU effects registration skipped: {e}")
         
         # Initialize node graph
         self.node_graph = None
@@ -194,8 +207,7 @@ class MainWindow(QMainWindow):
         
     def show_about(self):
         """Show about dialog"""
-        from PyQt5.QtWidgets import QMessageBox
         QMessageBox.about(self, "About Video Processor",
-                         "<h3>Video Processor v1.0</h3>"
-                         "<p>Real-time node-based video effects with GPU acceleration</p>"
-                         "<p>Built with PyQt5, OpenCV, and ModernGL</p>")
+                           "<h3>Video Processor v1.0</h3>"
+                           "<p>Real-time node-based video effects with GPU acceleration</p>"
+                           "<p>Built with PyQt5, OpenCV, and ModernGL</p>")

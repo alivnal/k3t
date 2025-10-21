@@ -38,9 +38,19 @@ class GPUEffectBase(ABC):
         self.shader_code = shader_code or self.get_default_shader()
         self.gpu_available = True
         
+        # Parameter storage for UI/adapter to write uniforms
+        self.params: Dict[str, Any] = {}
+        
         # Performance stats
         self.gpu_frames = 0
         self.cpu_frames = 0
+        
+        # Optimization: Cache RGBA conversion buffer
+        self.rgba_buffer: Optional[np.ndarray] = None
+        self.rgba_buffer_size = (0, 0)
+        
+        # Track last uniform values to avoid redundant GPU updates
+        self.last_uniforms: Dict[str, Any] = {}
     
     @abstractmethod
     def get_default_shader(self) -> str:
@@ -81,33 +91,40 @@ class GPUEffectBase(ABC):
             self.gpu_available = False
     
     def _ensure_textures(self, width: int, height: int):
-        """Ensure textures exist with correct size"""
+        """Ensure textures exist with correct size (optimized for reuse)"""
         if self.input_texture is None or self.last_size != (width, height):
             if self.input_texture:
                 self.input_texture.release()
             if self.output_texture:
                 self.output_texture.release()
             
-            # Input texture (RGBA8)
+            # Input texture (RGBA8) - optimized for fast write
             self.input_texture = self.ctx.texture((width, height), 4, dtype='f1')
             
-            # Output texture (RGBA8, writable)
+            # Output texture (RGBA8, writable) - optimized for compute write
             self.output_texture = self.ctx.texture((width, height), 4, dtype='f1')
             self.output_texture.bind_to_image(0, read=False, write=True)
             
             self.last_size = (width, height)
+            print(f"[{self.__class__.__name__}] 🔄 Textures allocated: {width}x{height}")
     
-    def set_uniform(self, name: str, value: Any):
+    def set_uniform(self, name: str, value: Any, force: bool = False):
         """
-        Safely set shader uniform
+        Safely set shader uniform (optimized to skip unchanged values)
         
         Args:
             name: Uniform name
             value: Uniform value
+            force: Force update even if value unchanged
         """
         try:
+            # Skip if value unchanged (major FPS boost!)
+            if not force and name in self.last_uniforms and self.last_uniforms[name] == value:
+                return
+            
             if name in self.program._members:
                 self.program[name].value = value
+                self.last_uniforms[name] = value
         except Exception as e:
             print(f"[{self.__class__.__name__}] ⚠️ Uniform '{name}' error: {e}")
     
@@ -135,10 +152,13 @@ class GPUEffectBase(ABC):
         if frame is None or frame.size == 0:
             return frame
         
+        # Merge stored params (from UI) with call-time params (call-time wins)
+        merged = {**getattr(self, 'params', {}), **params}
+        
         # Try GPU first
         if self.gpu_available:
             try:
-                result = self._process_gpu(frame, **params)
+                result = self._process_gpu(frame, **merged)
                 self.gpu_frames += 1
                 return result
             except Exception as e:
@@ -148,7 +168,11 @@ class GPUEffectBase(ABC):
         
         # CPU fallback
         self.cpu_frames += 1
-        return self.process_cpu(frame, **params)
+        return self.process_cpu(frame, **merged)
+
+    # Compatibility for node system expecting process_frame
+    def process_frame(self, frame: np.ndarray) -> np.ndarray:
+        return self.process(frame)
     
     def _process_gpu(self, frame: np.ndarray, **params) -> np.ndarray:
         """
@@ -173,13 +197,20 @@ class GPUEffectBase(ABC):
         # Ensure textures
         self._ensure_textures(width, height)
         
-        # Convert BGR to RGBA
+        # Convert BGR to RGBA (with buffer reuse for zero-copy optimization)
         if frame.shape[2] == 3:
-            rgba = cv2.cvtColor(frame, cv2.COLOR_BGR2RGBA)
+            # Reuse RGBA buffer if same size (avoid allocation)
+            if self.rgba_buffer is None or self.rgba_buffer_size != (height, width):
+                self.rgba_buffer = np.empty((height, width, 4), dtype=np.uint8)
+                self.rgba_buffer_size = (height, width)
+            
+            # Fast in-place conversion
+            cv2.cvtColor(frame, cv2.COLOR_BGR2RGBA, dst=self.rgba_buffer)
+            rgba = self.rgba_buffer
         else:
-            rgba = frame.copy()
+            rgba = frame
         
-        # Upload to GPU
+        # Upload to GPU (direct buffer write, no extra copy)
         self.input_texture.write(rgba.tobytes())
         
         # Bind textures

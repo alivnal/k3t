@@ -10,6 +10,13 @@ from video.gpu_effect_base import GPUEffectBase
 
 class GPUVoronoiEffect(GPUEffectBase):
     """GPU-accelerated Voronoi diagram effect"""
+
+    # Parameter metadata for UI binding
+    parameters = {
+        'scale': {'type': 'float', 'min': 1.0, 'max': 50.0, 'default': 10.0},
+        'phase': {'type': 'float', 'min': 0.0, 'max': 6.2831, 'default': 0.0},
+        'intensity': {'type': 'float', 'min': 0.0, 'max': 1.0, 'default': 1.0},
+    }
     
     def get_default_shader(self) -> str:
         return """
