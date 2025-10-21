@@ -71,12 +71,18 @@ class CannyEdgeEffect(OpenCVAdvancedEffect):
         # Convert to grayscale
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
         
+        # Ensure aperture is odd (3, 5, or 7)
+        aperture = int(self.params['aperture'])
+        if aperture % 2 == 0:  # If even, make it odd
+            aperture = min(7, aperture + 1)
+        aperture = max(3, min(7, aperture))  # Clamp to 3-7 range
+        
         # Apply Canny edge detection
         edges = cv2.Canny(
             gray,
             int(self.params['threshold1']),
             int(self.params['threshold2']),
-            apertureSize=int(self.params['aperture'])
+            apertureSize=aperture
         )
         
         # Apply color mode
