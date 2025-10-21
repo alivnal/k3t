@@ -180,3 +180,7 @@ def get_gpu_plugin_manager() -> GPUPluginManager:
     if _gpu_plugin_manager is None:
         _gpu_plugin_manager = GPUPluginManager()
     return _gpu_plugin_manager
+
+def get_effect_classes() -> Dict[str, Type[GPUEffectBase]]:
+    """Expose registered effect classes (for factories/UI)"""
+    return get_gpu_plugin_manager().effects.copy()
