@@ -51,6 +51,10 @@ class GPUEffectBase(ABC):
         
         # Track last uniform values to avoid redundant GPU updates
         self.last_uniforms: Dict[str, Any] = {}
+        
+        # Performance tracking (detailed)
+        self.frame_times = []
+        self.last_fps_print = 0
     
     @abstractmethod
     def get_default_shader(self) -> str:
@@ -185,6 +189,9 @@ class GPUEffectBase(ABC):
         Returns:
             Processed BGR image
         """
+        import time
+        start_time = time.perf_counter()
+        
         # Lazy init
         if not self.initialized:
             self._init_gl()
@@ -231,7 +238,21 @@ class GPUEffectBase(ABC):
         img = np.frombuffer(data, dtype=np.uint8).reshape(height, width, 4)
         
         # Convert RGBA to BGR
-        return cv2.cvtColor(img, cv2.COLOR_RGBA2BGR)
+        result = cv2.cvtColor(img, cv2.COLOR_RGBA2BGR)
+        
+        # Track performance (every 60 frames = ~1 second)
+        elapsed = time.perf_counter() - start_time
+        self.frame_times.append(elapsed)
+        if len(self.frame_times) > 60:
+            self.frame_times.pop(0)
+        
+        # Print FPS every 60 frames
+        if self.gpu_frames > 0 and self.gpu_frames % 60 == 0:
+            avg_time = sum(self.frame_times) / len(self.frame_times)
+            fps = 1.0 / avg_time if avg_time > 0 else 0
+            print(f"[{self.__class__.__name__}] 📊 GPU Performance: {fps:.1f} FPS ({avg_time*1000:.2f} ms/frame)")
+        
+        return result
     
     def get_stats(self) -> Dict[str, int]:
         """Get processing statistics"""

@@ -58,10 +58,15 @@ class OutputNode(PortedNode):
         self.preview_label.setAlignment(Qt.AlignCenter)
         layout.insertWidget(1, self.preview_label)
         
-        # FPS counter
-        self.fps_label = QLabel("FPS: --")
-        self.fps_label.setStyleSheet("color: #4a9eff; font-size: 10px; border: none;")
+        # FPS counter with more detail
+        self.fps_label = QLabel("FPS: -- | GPU: -- | Frame: --")
+        self.fps_label.setStyleSheet("color: #4a9eff; font-size: 10px; border: none; font-family: 'Consolas', monospace;")
         layout.insertWidget(2, self.fps_label)
+        
+        # Performance metrics
+        self.gpu_frame_count = 0
+        self.total_frame_time = 0.0
+        self.frame_times = []  # Last 30 frame times for smoothing
         
         # Optimization status label
         self.opt_status_label = QLabel("⚡ Chain: Not Detected")
@@ -374,9 +379,27 @@ class OutputNode(PortedNode):
                 self.actual_fps = 1.0 / elapsed
             self.last_update_time = current_time
             
-            # Update FPS display every 10 frames
-            if self.frame_count % 10 == 0:
-                self.fps_label.setText(f"FPS: {self.actual_fps:.1f}")
+            # Track frame time for smoothing
+            self.frame_times.append(elapsed)
+            if len(self.frame_times) > 30:
+                self.frame_times.pop(0)
+            
+            # Calculate smooth FPS (average of last 30 frames)
+            avg_frame_time = sum(self.frame_times) / len(self.frame_times)
+            smooth_fps = 1.0 / avg_frame_time if avg_frame_time > 0 else 0.0
+            
+            # Update FPS display every 5 frames with detailed info
+            if self.frame_count % 5 == 0:
+                # Color code based on FPS
+                if smooth_fps >= 50:
+                    color = "#00ff00"  # Green
+                elif smooth_fps >= 30:
+                    color = "#ffaa00"  # Orange
+                else:
+                    color = "#ff0000"  # Red
+                
+                self.fps_label.setStyleSheet(f"color: {color}; font-size: 11px; border: none; font-family: 'Consolas', monospace; font-weight: bold;")
+                self.fps_label.setText(f"⚡ {smooth_fps:.1f} FPS | Frame: {self.frame_count} | Time: {avg_frame_time*1000:.1f}ms")
             
             # Update chain status every 60 frames
             if self.frame_count % 60 == 0:
