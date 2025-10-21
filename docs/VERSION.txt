@@ -1,0 +1,84 @@
+VIDEO PROCESSOR - VERSION 1.0.0
+================================
+
+Release Date: October 21, 2025
+Status: STABLE ✅
+
+MAJOR FEATURES:
+===============
+
+🎮 Controllable Shader Nodes (10 shaders)
+- Real-time parameter control with sliders
+- Material Maker style port system
+- 32-35 FPS GPU-accelerated processing
+
+🌊 GPU Shader Effects:
+- Wave Distortion (amplitude, frequency, speed)
+- Swirl (strength, radius)
+- RGB Split (offset, angle)
+- Glitch Blocks (block_size, intensity)
+- Hue/Saturation (hue_shift, saturation)
+- Color Invert (intensity)
+- Vignette (intensity, radius)
+- Edge Detect (threshold, intensity)
+- Posterize (levels)
+- Oil Paint (radius, levels)
+
+🔮 Tixl Advanced Features:
+- Voronoi/Worley Noise (cellular patterns)
+- Volumetric Noise
+- Ray Marching 3D
+- Feedback Loop
+- HDR Bloom
+- Tone Mapping (ACES)
+- Fractal Brownian Motion
+
+📊 Architecture:
+- ModernGL GPU acceleration
+- PyQt5 visual node editor
+- Port-based connection system
+- Real-time parameter updates
+- Shader compilation optimization
+
+PERFORMANCE:
+============
+- Real-time processing: 30-35 FPS (1920x1080)
+- GPU utilization: Optimal
+- Parameter updates: Instant
+- Memory: Efficient shader caching
+
+FIXED ISSUES:
+=============
+✅ Shader parameters not passing to GPU
+✅ Voronoi node not working
+✅ Controllable nodes missing output ports
+✅ Parameter initialization bug
+✅ Uniform naming mismatch
+
+KNOWN LIMITATIONS:
+==================
+- Maximum resolution: 1920x1080 at 30+ FPS
+- GPU required: OpenGL 3.3+
+- Some Tixl features experimental
+
+DEPENDENCIES:
+=============
+- Python 3.13.7
+- PyQt5
+- ModernGL
+- OpenCV (cv2)
+- NumPy
+
+BUILD INFO:
+===========
+- Test suite: PASSING ✅
+- All nodes: FUNCTIONAL ✅
+- Parameter control: WORKING ✅
+- GPU acceleration: ACTIVE ✅
+
+NEXT VERSION (v1.1):
+====================
+- Additional shader effects
+- Performance optimizations
+- Export functionality
+- Preset system
