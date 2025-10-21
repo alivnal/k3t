@@ -194,9 +194,9 @@ class VoronoiEffect(ProceduralEffect):
     parameters = {
         'cell_count': {
             'type': 'int',
-            'default': 20,
+            'default': 10,  # Reduced from 20 to 10 for performance
             'min': 5,
-            'max': 200,
+            'max': 30,  # Reduced from 200 to 30 for performance
             'label': 'Cell Count'
         },
         'distance_metric': {
@@ -257,12 +257,12 @@ class VoronoiEffect(ProceduralEffect):
         
         h, w = frame.shape[:2]
         
-        # Limit cell count for performance
-        cell_count = min(self.params['cell_count'], 50)  # Cap at 50 cells
+        # AGGRESSIVE optimization: Limit cell count and massive downscale
+        cell_count = min(self.params['cell_count'], 15)  # Hard cap at 15 cells
         
-        # Downsample for performance (process at lower res, then upscale)
-        scale = 0.5 if max(h, w) > 720 else 1.0  # Half res for HD+
-        process_h, process_w = int(h * scale), int(w * scale)
+        # Extreme downscale for performance (process at 1/4 resolution)
+        scale = 0.25  # Always 1/4 size for speed
+        process_h, process_w = max(1, int(h * scale)), max(1, int(w * scale))
         
         # Generate cell points
         np.random.seed(42 + (frame_index if self.params['animate'] else 0))
