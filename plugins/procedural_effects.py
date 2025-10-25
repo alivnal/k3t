@@ -101,8 +101,9 @@ class PerlinNoiseEffect(ProceduralEffect):
             grid_w = int(width / (scale * frequency)) + 2
             grid_h = int(height / (scale * frequency)) + 2
             
-            # Random gradients
-            np.random.seed(42 + int(time_offset * 1000))
+            # Random gradients - use modulo to keep seed in valid range
+            seed_value = (42 + int(time_offset * 1000)) % (2**32 - 1)
+            np.random.seed(seed_value)
             gradients_x = np.random.randn(grid_h, grid_w).astype(np.float32)
             gradients_y = np.random.randn(grid_h, grid_w).astype(np.float32)
             

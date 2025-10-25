@@ -137,22 +137,36 @@ class BaseNode(QWidget):
         return QPointF(self.x + self.width, self.y + self.height / 2)
         
     def paintEvent(self, event):
-        """Draw input/output ports"""
+        """Draw input/output ports with zoom scaling"""
+        # Draw the base widget first
         super().paintEvent(event)
+        
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
+        
+        # Apply zoom scaling if parent has zoom
+        if hasattr(self, 'parent_widget') and hasattr(self.parent_widget, 'zoom_level'):
+            scale_factor = self.parent_widget.zoom_level
+            painter.scale(scale_factor, scale_factor)
+            # Adjust pen width for zoom
+            pen_width = max(1, int(2 / scale_factor))  # Thinner lines when zoomed in
+            painter.setPen(QPen(Qt.white, pen_width))
+        else:
+            painter.setPen(QPen(Qt.white, 2))
         
         # Draw input port
         if self.has_input:
             painter.setBrush(QBrush(QColor(100, 150, 255)))
-            painter.setPen(QPen(Qt.white, 2))
-            painter.drawEllipse(-6, int(self.height / 2) - 6, 12, 12)
+            port_radius = max(3, int(6 / (getattr(self.parent_widget, 'zoom_level', 1.0) ** 0.5)))
+            painter.drawEllipse(-port_radius, int(self.height / 2) - port_radius, 
+                              port_radius * 2, port_radius * 2)
             
         # Draw output port
         if self.has_output:
             painter.setBrush(QBrush(QColor(100, 255, 150)))
-            painter.setPen(QPen(Qt.white, 2))
-            painter.drawEllipse(self.width - 6, int(self.height / 2) - 6, 12, 12)
+            port_radius = max(3, int(6 / (getattr(self.parent_widget, 'zoom_level', 1.0) ** 0.5)))
+            painter.drawEllipse(self.width - port_radius, int(self.height / 2) - port_radius, 
+                              port_radius * 2, port_radius * 2)
             
     def process(self, input_data):
         """Process data through node (override in subclasses)"""

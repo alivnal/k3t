@@ -22,17 +22,21 @@ class GPUEffectBase(ABC):
     - Performance monitoring
     """
     
-    def __init__(self, shader_code: str = None):
+    def __init__(self, shader_code: str = None, shared_texture: Optional[moderngl.Texture] = None, scale_factor: float = 1.0):
         """
         Initialize GPU effect
         
         Args:
             shader_code: GLSL compute shader source (optional)
+            shared_texture: Shared texture from previous effect in chain (optional)
+            scale_factor: Resolution scaling factor (0.5 = half resolution, faster)
         """
         self.ctx: Optional[moderngl.Context] = None
         self.program: Optional[moderngl.ComputeShader] = None
         self.input_texture: Optional[moderngl.Texture] = None
         self.output_texture: Optional[moderngl.Texture] = None
+        self.shared_texture = shared_texture  # For chain optimization
+        self.scale_factor = scale_factor  # Performance scaling
         self.initialized = False
         self.last_size = (0, 0)
         self.shader_code = shader_code or self.get_default_shader()
@@ -96,21 +100,35 @@ class GPUEffectBase(ABC):
     
     def _ensure_textures(self, width: int, height: int):
         """Ensure textures exist with correct size (optimized for reuse)"""
+        # No scaling here - scaling is handled in _process_gpu
+        
         if self.input_texture is None or self.last_size != (width, height):
-            if self.input_texture:
+            if self.input_texture and self.input_texture != self.shared_texture:
                 self.input_texture.release()
             if self.output_texture:
                 self.output_texture.release()
             
-            # Input texture (RGBA8) - optimized for fast write
-            self.input_texture = self.ctx.texture((width, height), 4, dtype='f1')
+            # Use shared texture if available (chain optimization)
+            if self.shared_texture:
+                # Check if shared texture size matches current needs
+                shared_size = self.shared_texture.size
+                if shared_size == (width, height):
+                    self.input_texture = self.shared_texture
+                    print(f"[{self.__class__.__name__}] 🔗 Using shared texture from chain")
+                else:
+                    print(f"[{self.__class__.__name__}] ⚠️ Shared texture size mismatch: {shared_size} vs {(width, height)}")
+                    # Create new texture instead of using mismatched shared one
+                    self.input_texture = self.ctx.texture((width, height), 4, dtype='f1')
+            else:
+                # Input texture (RGBA8) - optimized for fast write
+                self.input_texture = self.ctx.texture((width, height), 4, dtype='f1')
             
             # Output texture (RGBA8, writable) - optimized for compute write
             self.output_texture = self.ctx.texture((width, height), 4, dtype='f1')
             self.output_texture.bind_to_image(0, read=False, write=True)
             
             self.last_size = (width, height)
-            print(f"[{self.__class__.__name__}] 🔄 Textures allocated: {width}x{height}")
+            print(f"[{self.__class__.__name__}] 🔄 Textures allocated: {width}x{height} (scale: {self.scale_factor:.1f}x)")
     
     def set_uniform(self, name: str, value: Any, force: bool = False):
         """
@@ -180,7 +198,7 @@ class GPUEffectBase(ABC):
     
     def _process_gpu(self, frame: np.ndarray, **params) -> np.ndarray:
         """
-        Internal GPU processing
+        Internal GPU processing with chain optimization and scaling
         
         Args:
             frame: Input BGR image
@@ -200,6 +218,13 @@ class GPUEffectBase(ABC):
             raise RuntimeError("GPU not initialized")
         
         height, width = frame.shape[:2]
+        
+        # Apply resolution scaling for performance
+        if self.scale_factor < 1.0:
+            scaled_width = max(1, int(width * self.scale_factor))
+            scaled_height = max(1, int(height * self.scale_factor))
+            frame = cv2.resize(frame, (scaled_width, scaled_height), interpolation=cv2.INTER_LINEAR)
+            height, width = scaled_height, scaled_width
         
         # Ensure textures
         self._ensure_textures(width, height)
@@ -239,6 +264,11 @@ class GPUEffectBase(ABC):
         
         # Convert RGBA to BGR
         result = cv2.cvtColor(img, cv2.COLOR_RGBA2BGR)
+        
+        # Upscale back to original resolution if scaled down
+        if self.scale_factor < 1.0:
+            original_height, original_width = frame.shape[:2]
+            result = cv2.resize(result, (original_width, original_height), interpolation=cv2.INTER_LINEAR)
         
         # Track performance (every 60 frames = ~1 second)
         elapsed = time.perf_counter() - start_time

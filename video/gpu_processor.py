@@ -28,13 +28,17 @@ class GPUProcessor:
         # Track last uniform values to avoid redundant updates
         self.last_uniforms: Dict[str, any] = {}
         
+        # Texture caching for performance
+        self.texture_cache: Dict[tuple, moderngl.Texture] = {}
+        self.last_frame_size = None
+        
         # Disk cache
         self.disk_cache = None
         if enable_disk_cache:
             try:
                 from video.shader_disk_cache import get_disk_cache
                 self.disk_cache = get_disk_cache()
-                print(f"[GPUProcessor] 💾 Disk cache enabled")
+                print("[GPUProcessor] Disk cache enabled")
             except ImportError:
                 print(f"[GPUProcessor] ⚠️ Disk cache not available")
         
@@ -102,7 +106,7 @@ class GPUProcessor:
         if cache_key and self.enable_optimization and cache_key in self.shader_cache:
             self.program = self.shader_cache[cache_key]
             self.cache_hits += 1
-            print(f"[GPUProcessor] 💚 Memory cache HIT ({cache_key[:8]}...)")
+            print(f"[GPUProcessor] Memory cache HIT ({cache_key[:8]}...)")
             
             # Recreate VAO
             self.vao = self.ctx.vertex_array(
@@ -115,7 +119,7 @@ class GPUProcessor:
         if cache_key and self.enable_disk_cache and self.disk_cache:
             cached_data = self.disk_cache.get_shader(fragment_shader_code)
             if cached_data:
-                print(f"[GPUProcessor] 💾 Disk cache HIT ({cache_key[:8]}...)")
+                print(f"[GPUProcessor] Disk cache HIT ({cache_key[:8]}...)")
                 # Note: We still need to compile (ModernGL programs can't be serialized)
                 # But we know the shader is valid and have metadata
                 pass
@@ -123,7 +127,7 @@ class GPUProcessor:
         try:
             self.cache_misses += 1
             if cache_key:
-                print(f"[GPUProcessor] 💛 Cache MISS - Compiling ({cache_key[:8]}...)")
+                print(f"[GPUProcessor] Cache MISS - Compiling ({cache_key[:8]}...)")
             
             self.program = self.ctx.program(
                 vertex_shader=self.vertex_shader,
@@ -146,7 +150,7 @@ class GPUProcessor:
             # Store in memory cache
             if cache_key and self.enable_optimization:
                 self.shader_cache[cache_key] = self.program
-                print(f"[GPUProcessor] 💾 Memory cached ({cache_key[:8]}... | cache size: {len(self.shader_cache)})")
+                print(f"[GPUProcessor] Memory cached ({cache_key[:8]}... | cache size: {len(self.shader_cache)})")
             
             # Store in disk cache
             if cache_key and self.enable_disk_cache and self.disk_cache:
@@ -179,14 +183,26 @@ class GPUProcessor:
             return None
             
         # Resize frame if needed
-        if frame.shape[0] != self.height or frame.shape[1] != self.width:
+        frame_size = (frame.shape[1], frame.shape[0])  # (width, height)
+        if frame_size != (self.width, self.height):
             frame = cv2.resize(frame, (self.width, self.height))
-            
+            frame_size = (self.width, self.height)
+        
+        # Use cached texture if available and size matches
+        if frame_size != self.last_frame_size:
+            # Create or reuse texture
+            if frame_size in self.texture_cache:
+                self.input_texture = self.texture_cache[frame_size]
+            else:
+                self.input_texture = self.ctx.texture(frame_size, 3)
+                self.input_texture.filter = (0x2601, 0x2601)  # GL_LINEAR
+                self.texture_cache[frame_size] = self.input_texture
+            self.last_frame_size = frame_size
+        
         # Update time
         self.time += 0.016  # ~60 FPS increment
         
-        # Upload frame to texture
-        # OpenCV uses BGR, need to convert to RGB
+        # Upload frame to texture (only when necessary)
         rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
         self.input_texture.write(rgb_frame.tobytes())
         
@@ -211,8 +227,14 @@ class GPUProcessor:
                 else:
                     uniform_name = f'u_{param_name}'
                     if uniform_name in self.program:
-                        self.program[uniform_name].value = param_value
-                        print(f"[GPUProcessor] Set {uniform_name} = {param_value}")
+                        # Only update if value changed
+                        last_value = self.last_uniforms.get(uniform_name)
+                        if last_value != param_value:
+                            self.program[uniform_name].value = param_value
+                            self.last_uniforms[uniform_name] = param_value
+                            # Print only on change (not every frame!)
+                            if last_value is not None:
+                                print(f"[GPUProcessor] ✏️ {uniform_name}: {last_value} → {param_value}")
         
         # Render to framebuffer
         self.fbo.use()

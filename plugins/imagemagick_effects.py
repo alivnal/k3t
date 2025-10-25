@@ -1,4 +1,4 @@
-"""
+﻿"""
 ImageMagick Effects - Professional Image Processing
 Leverages Wand (ImageMagick) for advanced compositing and color grading
 """
@@ -145,15 +145,14 @@ class ColorGradingEffect(ImageMagickEffect):
         
         with self._numpy_to_wand(frame) as img:
             # Apply lift (shadows)
-            lift_str = f"{self.params['lift_r']},{self.params['lift_g']},{self.params['lift_b']}"
-            img.level(black=lift_str)
+            img.level(black=float(self.params['lift_r']), channel='red')
+            img.level(black=float(self.params['lift_g']), channel='green')
+            img.level(black=float(self.params['lift_b']), channel='blue')
             
             # Apply gamma (midtones)
-            img.gamma(
-                red=self.params['gamma_r'],
-                green=self.params['gamma_g'],
-                blue=self.params['gamma_b']
-            )
+            img.gamma(float(self.params['gamma_r']), channel='red')
+            img.gamma(float(self.params['gamma_g']), channel='green')
+            img.gamma(float(self.params['gamma_b']), channel='blue')
             
             # Apply gain (highlights)
             img.evaluate(
@@ -545,10 +544,10 @@ class VignetteEffect(ImageMagickEffect):
         
         with self._numpy_to_wand(frame) as img:
             img.vignette(
-                x=self.params['x'],
-                y=self.params['y'],
-                radius=self.params['radius'],
-                sigma=self.params['strength'] * 10
+                radius=float(self.params['radius']),
+                sigma=float(self.params['strength'] * 10),
+                x=int(self.params['x']),
+                y=int(self.params['y'])
             )
             result = self._wand_to_numpy(img)
         
@@ -745,6 +744,7 @@ class WaveDistortionEffect(ImageMagickEffect):
                 amplitude=self.params['amplitude'],
                 wave_length=self.params['wavelength']
             )
+            img.resize(width=frame.shape[1], height=frame.shape[0])
             result = self._wand_to_numpy(img)
         
         return result
@@ -794,3 +794,4 @@ __all__ = [
     'WaveDistortionEffect',
     'SwirlEffect'
 ]
+

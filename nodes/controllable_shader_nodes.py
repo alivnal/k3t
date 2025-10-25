@@ -48,7 +48,7 @@ class ControllableShaderNode(PortedNode):
     def _add_parameter_widgets(self):
         """Add parameter control widgets"""
         layout = self.findChild(QVBoxLayout)
-        if not layout:
+        if layout is None:
             return
         
         for param_name, param_info in self.effect.parameters.items():

@@ -5,6 +5,7 @@ from PyQt5.QtCore import QTimer, Qt
 from PyQt5.QtGui import QImage, QPixmap
 import cv2
 import time
+import numpy as np
 from nodes.ported_node import PortedNode
 from nodes.port_types import PortType
 
@@ -32,14 +33,21 @@ class OutputNode(PortedNode):
         
         # Performance optimization
         self.frame_skip = 0  # Skip every N frames for faster processing
+        self.frame_skip_interval = 1  # Start with no skipping
         
+        # Frame caching for performance
+        self.last_frame_hash = None
+        self.cached_pixmap = None
+        self.cached_pixmap_target = None
+
         # Adjust initial size
         self.width = self.preview_width + 20
         self.height = self.preview_height + 140  # Extra space for controls
-        self.setFixedSize(self.width, self.height)
-        
+        self.setMinimumSize(self.width, self.height)
+
         # Setup timer for real-time updates - 30 FPS target
         self.timer = QTimer()
+        self.timer.setTimerType(Qt.PreciseTimer)
         self.timer.timeout.connect(self.update_preview)
         self.timer.start(33)  # 30 FPS
     
@@ -47,8 +55,8 @@ class OutputNode(PortedNode):
         """Setup node UI with controls"""
         super().setup_ui()
         
-        layout = self.findChild(QVBoxLayout)
-        if not layout:
+        layout = self.get_content_layout()
+        if layout is None:
             return
         
         # Preview label - will be resized
@@ -356,10 +364,21 @@ class OutputNode(PortedNode):
         print(f"[OutputNode] Preview scaled to {new_width}x{new_height} (scale: {self.scale_x:.2f}x, {self.scale_y:.2f}y)")
     
     def update_preview(self):
-        """Update preview display in real-time"""
-        # Frame skipping for performance
+        """Update preview display in real-time with intelligent frame skipping"""
+        # Intelligent frame skipping based on performance
+        current_time = time.time()
+        elapsed = current_time - self.last_update_time
+        
+        # Adaptive frame skipping: if FPS is low, skip more frames
+        if self.actual_fps < 15:
+            self.frame_skip_interval = 4  # Skip 3 out of 4 frames
+        elif self.actual_fps < 25:
+            self.frame_skip_interval = 2  # Skip 1 out of 2 frames
+        else:
+            self.frame_skip_interval = 1  # Process every frame
+        
         self.frame_skip += 1
-        if self.frame_skip % 3 != 0:  # Process every 3rd frame only (3x speedup)
+        if self.frame_skip % self.frame_skip_interval != 0:
             return
         
         # Get frame from connected input using port-based chain processing
@@ -436,31 +455,65 @@ class OutputNode(PortedNode):
             return None
     
     def display_frame(self, frame):
-        """Display frame in preview"""
+        """Display frame in preview with caching optimization"""
         if frame is None:
             return
         
-        # Convert BGR to RGB
-        rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-        
-        # Resize to fit preview (INTER_NEAREST = fastest, no quality loss needed for preview)
-        h, w = rgb_frame.shape[:2]
-        target_w = self.preview_label.width()
-        target_h = self.preview_label.height()
-        
-        scale = min(target_w / w, target_h / h)
-        new_w = int(w * scale)
-        new_h = int(h * scale)
-        
-        resized = cv2.resize(rgb_frame, (new_w, new_h), interpolation=cv2.INTER_NEAREST)
-        
-        # Convert to QImage
-        h, w, ch = resized.shape
-        bytes_per_line = ch * w
-        qt_image = QImage(resized.data, w, h, bytes_per_line, QImage.Format_RGB888)
-        
+        # Ensure frame memory is contiguous for QImage zero-copy
+        if not frame.flags.c_contiguous:
+            frame = np.ascontiguousarray(frame)
+
+        h, w = frame.shape[:2]
+        first_sample = int(frame[0, 0, 0]) if frame.size else 0
+        mid_sample = int(frame[h // 2, w // 2, 0]) if frame.size else 0
+        frame_ptr = frame.__array_interface__["data"][0]
+        frame_hash = (h, w, frame_ptr, first_sample, mid_sample)
+
+        # Check if frame is the same as last time
+        target_size = (self.preview_label.width(), self.preview_label.height())
+        if (
+            frame_hash == self.last_frame_hash
+            and self.cached_pixmap is not None
+            and self.cached_pixmap_target == target_size
+        ):
+            # Use cached pixmap
+            self.preview_label.setPixmap(self.cached_pixmap)
+            return
+
+        # Update hash
+        self.last_frame_hash = frame_hash
+        target_w, target_h = target_size
+
+        # Create QImage without extra color conversion
+        bytes_per_line = frame.strides[0]
+        # PyQt5 >= 5.14 supports Format_BGR888 (avoids manual swap)
+        try:
+            qt_image = QImage(frame.data, w, h, bytes_per_line, QImage.Format_BGR888)
+        except AttributeError:
+            # Fallback: copy and convert to RGB if BGR888 unsupported
+            rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+            bytes_per_line = rgb_frame.strides[0]
+            qt_image = QImage(rgb_frame.data, w, h, bytes_per_line, QImage.Format_RGB888)
+
+        # Detach from NumPy buffer to avoid lifetime issues
+        qt_image = qt_image.copy()
+
+        pixmap = QPixmap.fromImage(qt_image)
+
+        if target_w > 0 and target_h > 0 and (pixmap.width(), pixmap.height()) != target_size:
+            pixmap = pixmap.scaled(
+                target_w,
+                target_h,
+                Qt.KeepAspectRatio,
+                Qt.FastTransformation,
+            )
+
+        # Cache scaled pixmap and size
+        self.cached_pixmap = pixmap
+        self.cached_pixmap_target = target_size
+
         # Display
-        self.preview_label.setPixmap(QPixmap.fromImage(qt_image))
+        self.preview_label.setPixmap(self.cached_pixmap)
     
     def process(self, input_data=None):
         """Process - returns input frame"""

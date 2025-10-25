@@ -1,6 +1,6 @@
 """Enhanced base node with port system (Material Maker style)"""
 
-from PyQt5.QtWidgets import QWidget, QVBoxLayout, QLabel
+from PyQt5.QtWidgets import QWidget, QVBoxLayout, QLabel, QSizePolicy, QLayout
 from PyQt5.QtCore import Qt, QPointF
 from PyQt5.QtGui import QPainter, QPen, QBrush
 try:
@@ -32,7 +32,8 @@ class PortedNode(QWidget):
         
     def setup_ui(self):
         """Setup node UI"""
-        self.setFixedSize(self.width, self.height)
+        self.setMinimumSize(self.width, self.height)
+        self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
         self.setStyleSheet("""
             QWidget {
                 background-color: #2a2a2a;
@@ -49,12 +50,20 @@ class PortedNode(QWidget):
         
         layout = QVBoxLayout(self)
         layout.setContentsMargins(8, 8, 8, 8)
-        
+        layout.setSpacing(6)
+        layout.setSizeConstraint(QLayout.SetMinimumSize)
+
         # Title
         title_label = QLabel(self.title)
         title_label.setAlignment(Qt.AlignCenter)
         layout.addWidget(title_label)
-        
+
+        self.content_widget = QWidget(self)
+        self.content_layout = QVBoxLayout(self.content_widget)
+        self.content_layout.setContentsMargins(4, 4, 4, 4)
+        self.content_layout.setSpacing(6)
+        layout.addWidget(self.content_widget)
+
         layout.addStretch()
         
     def setup_ports(self):
@@ -94,7 +103,11 @@ class PortedNode(QWidget):
         if port_count > 0:
             new_height = max(100, 60 + port_count * 25)
             self.height = new_height
-            self.setFixedSize(self.width, self.height)
+            self.setMinimumHeight(self.height)
+            self.updateGeometry()
+
+    def get_content_layout(self) -> QVBoxLayout:
+        return self.content_layout
     
     def get_port_at_local_pos(self, local_pos: QPointF):
         """Get port at local position"""
@@ -152,12 +165,20 @@ class PortedNode(QWidget):
         self.setParent(parent)
         
     def paintEvent(self, event):
-        """Draw ports"""
+        """Draw ports with zoom scaling"""
         super().paintEvent(event)
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
         
-        port_radius = 6
+        # Apply zoom scaling if parent has zoom
+        if hasattr(self, 'parent_widget') and hasattr(self.parent_widget, 'zoom_level'):
+            scale_factor = self.parent_widget.zoom_level
+            painter.scale(scale_factor, scale_factor)
+            pen_width = max(1, int(2 / scale_factor))
+            port_radius = max(3, int(6 / (scale_factor ** 0.5)))
+        else:
+            pen_width = 2
+            port_radius = 6
         
         # Draw input ports
         for i, port in enumerate(self.input_ports):
@@ -165,7 +186,7 @@ class PortedNode(QWidget):
             
             # Port circle
             painter.setBrush(QBrush(port.color))
-            painter.setPen(QPen(Qt.white, 2))
+            painter.setPen(QPen(Qt.white, pen_width))
             painter.drawEllipse(int(pos.x() - port_radius), int(pos.y() - port_radius), 
                                port_radius * 2, port_radius * 2)
             
@@ -179,7 +200,7 @@ class PortedNode(QWidget):
             
             # Port circle
             painter.setBrush(QBrush(port.color))
-            painter.setPen(QPen(Qt.white, 2))
+            painter.setPen(QPen(Qt.white, pen_width))
             painter.drawEllipse(int(pos.x() - port_radius), int(pos.y() - port_radius), 
                                port_radius * 2, port_radius * 2)
             
@@ -214,6 +235,12 @@ class PortedNode(QWidget):
         """Update node style (compatibility method for old node_graph)"""
         # Can be overridden in subclasses for selection highlighting
         pass
+    
+    def set_parent_widget(self, parent_widget):
+        """Set parent widget reference"""
+        self.parent_widget = parent_widget
+        # Set as child widget for proper event handling
+        self.setParent(parent_widget)
     
     def process(self, input_data):
         """Process data (override in subclasses)"""
